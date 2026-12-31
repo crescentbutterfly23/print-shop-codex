@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-y+xlJW3/evlUi1V0Zn7W258N9qAhpB10wAqbBlK0fAk=' 'sha256-QaLy7GvDlu2+N3m1/4zrHGdCH5MAGfv3CHG9RorzSSk='; worker-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Print Shop Codex</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>try{let t=localStorage.getItem("psh-theme"),d=document.documentElement.dataset;if(t==="dark"||t==="system")d.appearance=t;if(t==="dark"||t==="system"&&matchMedia("(prefers-color-scheme:dark)").matches)d.theme="dark"}catch(e){}</script>
+<!-- Print Shop Codex (the locked copy): the sign-in page. Written by build/lock.mjs.
+     The password never leaves the browser: it is turned into the decryption key here (PBKDF2, the salt is in gate.json),
+     checked against gate.json, and the key is kept on this device for 30 days for sw.js to read the codex with. -->
+<style>
+@font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Inter;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
+:root{color-scheme:light;--bg:#F7F8FA;--paper:#FFFFFF;--ink:#111827;--muted:#626B7A;--line:#E5E7EB;--ctl:#D5D9DF;--ctl2:#9CA3AF;--fill:#EEF0F3;--hover:#F9FAFB;--accent:#416592;--press:#34527A;--accent-bg:#EAF0F7;--err:#B42318;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;--out:cubic-bezier(.23,1,.32,1)}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0F1420;--paper:#171D2A;--ink:#F3F4F6;--muted:#9AA4B5;--line:#2A3346;--ctl:#3A455B;--ctl2:#5B6780;--fill:#212938;--hover:#1C2331;--accent:#4A73A6;--press:#41659A;--accent-bg:#1B2A40;--err:#FF9A8F}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.6 var(--sans);-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+header{padding:20px 24px}
+header img{height:26px;display:block;max-width:100%}
+.lg-d,:root[data-theme="dark"] .lg-l{display:none!important}
+:root[data-theme="dark"] .lg-d{display:block!important}
+main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px 16px 9vh}
+.box{width:100%;max-width:420px;background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:0 1px 2px #1018280a,0 24px 60px -28px #10182840;padding:34px 32px 26px}
+.iris{display:block;position:relative;width:112px;height:112px;margin:0 auto 24px;color:var(--accent)}
+:root[data-theme="dark"] .iris{color:#fff}
+.iris img{display:block;position:absolute;inset:9%;width:82%;height:82%}
+.iris svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.iris circle{fill:none;stroke-width:3;stroke:var(--line)}.iris circle+circle{stroke:var(--accent);stroke-linecap:round;stroke-dasharray:302;stroke-dashoffset:302;transition:stroke-dashoffset .5s var(--out)}
+.work .iris circle+circle{stroke-dashoffset:220;animation:turn 1s linear infinite;transform-origin:50% 50%}.gone .iris circle+circle{stroke-dashoffset:0}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes shake{20%{transform:translateX(-7px)}45%{transform:translateX(6px)}70%{transform:translateX(-3px)}100%{transform:none}}
+.box.no{animation:shake .32s ease-out}
+h1{font:500 26px/1.25 var(--sans);letter-spacing:-.02em;margin:0 0 22px;text-align:center;text-wrap:balance}
+label{display:block;font:500 14px/1.4 var(--sans);margin:0 0 6px}
+input{width:100%;font:400 16px/1.3 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--ctl);border-radius:8px;padding:11px 13px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #41659240}
+input.bad{border-color:var(--err);box-shadow:none}
+button{width:100%;font:500 15px/1.3 var(--sans);color:#fff;background:var(--accent);border:1px solid var(--accent);border-radius:8px;box-shadow:0 1px 2px #1018280d;padding:12px 16px;cursor:pointer;transition:background-color .15s,border-color .15s,transform .16s var(--out)}
+button:hover{background:var(--press);border-color:var(--press)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}
+#go{margin-top:14px}
+.msg{min-height:1.6em;margin:12px 0 0;font-size:14.5px;color:var(--muted);text-align:center}
+.msg.err{color:var(--err)}
+[hidden]{display:none!important}
+.note{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted);text-align:center}
+@media (prefers-reduced-motion:no-preference){
+  .box>*{animation:up .4s var(--out) both}
+  .box>:nth-child(2){animation-delay:.05s}.box>:nth-child(3){animation-delay:.1s}
+  @keyframes up{from{opacity:0;transform:translateY(12px)}}
+  button:active:not(:disabled){transform:scale(.98)}
+}
+@media (max-width:480px){.box{padding:26px 20px 20px;border-radius:16px}}
+</style>
+</head>
+<body>
+<header><img class="lg-l" src="logo-ink.svg" alt="LPT Realty"><img class="lg-d" src="logo.svg" alt="LPT Realty"></header>
+<main><div class="box">
+  <span class="iris"><img class="lg-l" src="mark-ink.svg" alt=""><img class="lg-d" src="mark.svg" alt=""><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48"/><circle cx="50" cy="50" r="48"/></svg></span>
+  <h1 id="title">Print Shop Codex</h1>
+  <form id="f" autocomplete="on">
+    <input type="text" name="username" value="Print Shop Codex" autocomplete="username" hidden>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required autofocus>
+    <button id="go" type="submit">Open the codex</button>
+    <p id="msg" class="msg" role="status" aria-live="polite"></p>
+  </form>
+  <p class="note" id="note">This device stays signed in for 30 days.</p>
+</div></main>
+<script>
+(function () {
+  var DB = "print-shop-codex", DAYS = 30, box = document.querySelector(".box");
+  var msg = document.getElementById("msg"), go = document.getElementById("go");
+  function say(t, err) { msg.textContent = t; msg.className = "msg" + (err ? " err" : ""); }
+  // where to go after signing in: only a path inside the codex
+  var next = new URLSearchParams(location.search).get("next") || "";
+  if (/^\/|\/\/|:|\\/.test(next)) next = "";
+  function enter() { say("Opening…"); box.classList.remove("work"); box.classList.add("gone"); setTimeout(leave, matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 420); }
+  function leave() { location.replace("h/" + next.split("/").map(encodeURIComponent).join("/").replace(/%3F/g, "?").replace(/%3D/g, "=").replace(/%26/g, "&") + location.hash); }
+
+  if (!("serviceWorker" in navigator) || !window.indexedDB || !window.crypto || !crypto.subtle) {
+    say("This browser can't open the codex. Try Chrome, Edge or Safari, outside a private window.", true);
+    go.disabled = true; return;
+  }
+  var ready = navigator.serviceWorker.register("sw.js").then(function () { return navigator.serviceWorker.ready; });
+
+  function idb(mode, fn) {
+    return new Promise(function (ok, fail) {
+      var r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("keys"); };
+      r.onerror = function () { fail(r.error); };
+      r.onsuccess = function () {
+        var tx = r.result.transaction("keys", mode), q = fn(tx.objectStore("keys"));
+        tx.oncomplete = function () { ok(q && q.result); };
+        tx.onerror = function () { fail(tx.error); };
+      };
+    });
+  }
+  var b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
+
+  if (/[?&]out\b/.test(location.search)) say("You're signed out on this device.");
+  // already signed in on this device: straight through
+  idb("readonly", function (s) { return s.get("k"); }).then(function (k) {
+    if (k && k.exp > Date.now()) { say("Opening…"); ready.then(enter); }
+  }).catch(function () {});
+
+  document.getElementById("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var pw = document.getElementById("pw").value;
+    go.disabled = true; say("Checking…"); box.classList.remove("no"); box.classList.add("work"); document.getElementById("pw").classList.remove("bad");
+    fetch("gate.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (gate) {
+      function check(pw) { return crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]).then(function (base) {
+        return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: b64(gate.salt), iterations: gate.iter }, base, 512);
+      }).then(function (bits) {
+        bits = new Uint8Array(bits);
+        return Promise.all([
+          crypto.subtle.importKey("raw", bits.slice(0, 32), { name: "AES-GCM" }, false, ["decrypt"]),
+          crypto.subtle.importKey("raw", bits.slice(32, 64), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]),
+        ]);
+      }).then(function (k) {
+        var box = b64(gate.check);
+        return crypto.subtle.decrypt({ name: "AES-GCM", iv: box.slice(0, 12) }, k[0], box.slice(12)).then(function () { return k; },
+          function () { throw new Error("wrong"); });
+      }); }
+      // a password copied from a message often brings a space along: tried as typed first, then without the spaces around it
+      return check(pw).catch(function (err) { if (err && err.message === "wrong" && pw.trim() && pw.trim() !== pw) return check(pw.trim()); throw err; });
+    }).then(function (k) {
+      say("That's right. Opening the codex…");
+      return idb("readwrite", function (s) { return s.put({ enc: k[0], name: k[1], exp: Date.now() + DAYS * 864e5 }, "k"); });
+    }).then(function () { return ready; }).then(function (reg) {
+      if (reg.active) reg.active.postMessage("keys-changed");
+      enter();
+    }).catch(function (err) {
+      go.disabled = false; box.classList.remove("work"); box.classList.add("no"); document.getElementById("pw").classList.add("bad");
+      say(err && err.message === "wrong" ? "That password isn't right." : navigator.onLine === false ? "You're offline. Connect to the internet and try again." : "Something went wrong. Reload the page and try again.", true);
+      document.getElementById("pw").select();
+    });
+  });
+})();
+</script>
+</body>
+</html>
