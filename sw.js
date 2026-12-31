@@ -34,11 +34,14 @@ async function getKeys() {
   if (keys && keys.exp < Date.now()) await signOut();
   return keys;
 }
-async function signOut() { keys = null; await idb("readwrite", (s) => s.delete("k")); }
+// what's already decrypted, only in memory: styles and scripts for as long as this worker runs, and the page somebody is pointing at for 30 seconds
+const READY = new Map(); let held = 0;
+function keep(id, item) { if (held > 6e6) { READY.clear(); held = 0; } READY.set(id, item); }
+async function signOut() { keys = null; READY.clear(); held = 0; await idb("readwrite", (s) => s.delete("k")); }
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener("message", (e) => { if (e.data === "keys-changed") keys = null; });
+self.addEventListener("message", (e) => { if (e.data === "keys-changed") { keys = null; READY.clear(); held = 0; } });
 self.addEventListener("fetch", (e) => { if (e.request.url.startsWith(H)) e.respondWith(serve(e.request, e.clientId)); });
 
 function toSignIn(req, url) {
@@ -46,6 +49,17 @@ function toSignIn(req, url) {
   return Response.redirect(SCOPE + "?next=" + encodeURIComponent(decodeURIComponent(url.pathname.slice(new URL(H).pathname.length)) + url.search), 302);
 }
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+// fetches one stored file and decrypts it
+async function open(k, rel, version, ext) {
+  const name = hex(await crypto.subtle.sign("HMAC", k.name, enc.encode(rel))).slice(0, 40);
+  // pages are checked for a newer version every time. Styles and scripts carry their version in the address, so the browser may keep them; so do images and video
+  const res = await fetch(SCOPE + "d/" + name + version, { cache: /^(html|js|css|json)$/.test(ext) && !version ? "no-cache" : "default" });
+  if (!res.ok) return { res };
+  const box = await res.arrayBuffer();
+  try { return { res, body: await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.slice(0, 12) }, k.enc, box.slice(12)) }; }
+  catch (_) { return { res, bad: true }; }
+}
 
 async function serve(req, from) {
   const url = new URL(req.url);
@@ -59,17 +73,20 @@ async function serve(req, from) {
   if (!k) return toSignIn(req, url);
   if (rel === "" || rel.endsWith("/")) rel += "index.html";
   const ext = (rel.match(/\.([a-z0-9]+)$/i) || ["", ""])[1].toLowerCase();
-  const name = hex(await crypto.subtle.sign("HMAC", k.name, enc.encode(rel))).slice(0, 40);
-  // pages and scripts are checked for a newer version every time; images and video use the browser's own caching
-  const res = await fetch(SCOPE + "d/" + name, { cache: /^(html|js|css|json)$/.test(ext) ? "no-cache" : "default" });
+  // a page asked for ahead of the click (handbook.js), and styles and scripts, whose address changes with every version
+  const version = /^\?[0-9a-f]{8}$/.test(url.search) && /^(js|css)$/.test(ext) ? url.search : "", ahead = req.headers.get("x-ahead"), id = rel + version, was = READY.get(id);
+  if (was && !ahead && (version || Date.now() - was.at < 3e4)) { const got = await was.body; if (!version) READY.delete(id); if (got) return new Response(got, { headers: { "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": "no-store" } }); }
+  if (ahead) {
+    if (ext === "html" && !(was && Date.now() - was.at < 2e4)) keep(id, { at: Date.now(), body: open(k, rel, "", ext).then((r) => r.body || null, () => null) });
+    return new Response(null, { status: 204 });
+  }
+  const { res, body, bad } = await open(k, rel, version, ext);
   if (!res.ok) {
     return new Response('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:sans-serif;padding:2rem">'
       + 'This page isn\'t in the codex. <a href="' + H + '">Go to the start</a>.</p>', { status: 404, headers: { "Content-Type": TYPES.html } });
   }
-  const box = await res.arrayBuffer();
-  let body;
-  try { body = await crypto.subtle.decrypt({ name: "AES-GCM", iv: box.slice(0, 12) }, k.enc, box.slice(12)); }
-  catch (_) { await signOut(); return toSignIn(req, url); }   // the password was changed since this device signed in
+  if (bad) { await signOut(); return toSignIn(req, url); }   // the password was changed since this device signed in
+  if (version) { held += body.byteLength; keep(id, { at: Date.now(), body }); }
   const headers = { "Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": "no-store", "Accept-Ranges": "bytes" };
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "");
   if (range && (range[1] || range[2])) {             // Safari asks for media in byte ranges
