@@ -14,7 +14,7 @@ const TYPES = {
   json: "application/json; charset=utf-8", txt: "text/plain; charset=utf-8", srt: "text/plain; charset=utf-8",
   vtt: "text/vtt; charset=utf-8", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   webp: "image/webp", gif: "image/gif", pdf: "application/pdf", woff2: "font/woff2",
-  m3u8: "application/vnd.apple.mpegurl", m4s: "video/iso.segment", mp4: "video/mp4",
+  m3u8: "application/vnd.apple.mpegurl", m4s: "video/iso.segment", mp4: "video/mp4", mp3: "audio/mpeg",
 };
 
 function idb(mode, fn) {
